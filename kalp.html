@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aşk Kalbi</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+canvas{display:block;max-width:100vw;max-height:100vh;width:min(100vw,calc(100vh * 9 / 8));height:auto;aspect-ratio:900/800;touch-action:manipulation}
+.project-menu-button{position:fixed;right:max(18px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));z-index:1001;
+width:46px;height:46px;border:1px solid rgba(255,255,255,.18);border-radius:50%;background:rgba(0,0,0,.82);cursor:pointer;
+display:grid;place-content:center;gap:5px;color:#fff}.project-menu-button span{display:block;width:18px;height:1px;background:currentColor;transition:.25s}
+.project-menu-button[aria-expanded="true"] span:first-child{transform:translateY(3px) rotate(45deg)}.project-menu-button[aria-expanded="true"] span:last-child{transform:translateY(-3px) rotate(-45deg)}
+.project-menu{position:fixed;z-index:1000;inset:0 0 0 auto;width:min(390px,100%);padding:92px 28px 28px;background:rgba(8,8,10,.97);
+transform:translateX(100%);transition:transform .35s cubic-bezier(.2,.8,.2,1)}.project-menu.open{transform:translateX(0)}
+.project-menu p{color:#777;font-size:10px;letter-spacing:.22em;text-transform:uppercase;margin:0 0 18px}
+.project-menu a{display:flex;align-items:center;justify-content:space-between;min-height:68px;color:#fff;text-decoration:none;border-top:1px solid rgba(255,255,255,.12);font-size:20px}
+.project-menu a:last-child{border-bottom:1px solid rgba(255,255,255,.12)}.project-menu a span{color:#777;font-size:12px}.project-menu a.current{color:#ff3b3b}
+.project-navigator{position:fixed;z-index:900;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:6px}
+.project-navigator a{width:38px;height:38px;display:grid;place-items:center;border-radius:50%;border:1px solid rgba(255,255,255,.16);color:#fff;background:rgba(0,0,0,.82);text-decoration:none}
+.project-navigator b{padding:0 8px;color:#777;font-size:10px;letter-spacing:.12em}
+</style>
+</head>
+<body>
+<button class="project-menu-button" type="button" aria-label="Projeleri aç" aria-expanded="false"><span></span><span></span></button>
+<nav class="project-menu" aria-label="Projeler">
+  <p>Projeler</p>
+  <a href="index.html">Living ASCII <span>01</span></a>
+  <a href="tulay.html">Tülay'a Mektup <span>02</span></a>
+  <a class="current" href="kalp.html">Aşk Kalbi <span>03</span></a>
+</nav>
+<nav class="project-navigator" aria-label="Proje geçişi">
+  <a href="tulay.html" aria-label="Önceki proje">←</a><b>03 / 03</b><a href="index.html" aria-label="Sonraki proje">→</a>
+</nav>
+<canvas id="cv" aria-label="Kelimelerden oluşan kırmızı bir kalp"></canvas>
+<script>
+(function () {
+  var W = 900, H = 800, BG = '#000000', OLCEK = 22, KURULUM = 13, SATIR = 17, BOSLUK = 7;
+  var PUNTOLAR = [8, 9, 9, 10, 10, 11];
+  var KIRMIZILAR = ['#ff1f1f', '#e01616', '#ff3b3b', '#d41414', '#ff5252', '#c91212'];
+  var PARLAMA = '#ffffff', HALE = '#ffc4c4', D1 = 2, D2 = 4, SALINIM = 0.03;
+  var KELIMELER = [
+    "Seni seviyorum", "Seni çok seviyorum", "Sana aşığım", "Aşkım",
+    "Canım benim", "Kalbimdesin", "Seni özledim", "Hayatımsın",
+    "Sensiz olmaz", "Bir tanemsin", "Gönlümdesin", "Seni sevdim",
+    "Sevgilim", "Güzelim", "Ruhum", "Nefesim", "Dünyamsın", "Sen benimsin",
+    "Seni seviyorum canım", "Aşk olsun", "Sonsuza dek", "Hep seninle",
+    "Yanımda ol", "Seni bekliyorum", "Kalbim seninle", "Gözümün nuru",
+    "İyi ki varsın", "Sana ihtiyacım var", "Sen her şeyimsin",
+    "Seni düşünüyorum", "Sana kurban", "Ömrüm", "Yârim", "Meleğim", "Tatlım",
+    "Biriciğim", "Canımın içi", "Sevdam", "Gül yüzlüm", "Gönül sultanım",
+    "Senden vazgeçmem", "Kalbimin sahibi", "Seni hiç bırakmam",
+    "Sen benim hayatımsın", "Seni özlüyorum", "Sana bayılıyorum",
+    "Hayatımın aşkı", "Yıldızım", "Güneşim", "Ay parçam", "Sevgi pınarım",
+    "Gönlümün efendisi", "Sevgili", "Kalbim senin", "Seni sevmek güzel",
+    "Sevdiğim", "Aşkımsın", "Gönül verdim", "Sana sarılmak", "Seni çok özledim",
+    "Sevgimsin", "Cananım", "Gülüşün yeter", "Kalbimin kraliçesi",
+    "Seni seviyorum hayatım", "Aşk dolu", "Seninleyim", "Yüreğimsin",
+    "Mutluluğum", "Sen varsın", "Seni seviyorum aşkım"
+  ];
+  var MX = W / 2, MY = H / 2, KUTU = 15, KOYU = '#2a0404';
+  var FONT = '"Segoe UI", Arial, Helvetica, sans-serif';
+  var PX = 4 / 3; // tk puntosu -> piksel
+  var ISIM = 'TÜLAY', TY = 330, TPX = 44, THW = 0;
+
+  function hex(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+  function mix(a, b, t) {
+    t = Math.max(0, Math.min(1, t));
+    var A = hex(a), B = hex(b);
+    function p(v) { v = Math.floor(v); return (v < 16 ? '0' : '') + v.toString(16); }
+    return '#' + p(A[0] + (B[0] - A[0]) * t) + p(A[1] + (B[1] - A[1]) * t) + p(A[2] + (B[2] - A[2]) * t);
+  }
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function sample(a, n) { var c = a.slice(), r = []; for (var i = 0; i < n; i++) r.push(c.splice(Math.floor(Math.random() * c.length), 1)[0]); return r; }
+
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  function fit() {
+    var d = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+  }
+  fit();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  var fontCache = {};
+  function fnt(pt) { return fontCache[pt] || (fontCache[pt] = 'bold ' + (pt * PX).toFixed(2) + 'px ' + FONT); }
+  var measureCache = {};
+  function olc(m, pt) {
+    var k = m + '|' + pt;
+    if (measureCache[k] === undefined) { ctx.font = fnt(pt); measureCache[k] = ctx.measureText(m).width; }
+    return measureCache[k];
+  }
+
+  function cerceve() {
+    var out = [], n = 600;
+    for (var i = 0; i < n; i++) {
+      var t = 2 * Math.PI * i / n;
+      var x = 16 * Math.pow(Math.sin(t), 3);
+      var y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+      out.push([MX + x * OLCEK, MY - (y + 2.5) * OLCEK]);
+    }
+    return out;
+  }
+  function tarama(c) {
+    var ymin = Infinity, ymax = -Infinity, i;
+    c.forEach(function (p) { if (p[1] < ymin) ymin = p[1]; if (p[1] > ymax) ymax = p[1]; });
+    ymin = Math.trunc(ymin) - 1; ymax = Math.trunc(ymax) + 2;
+    var ar = {}, n = c.length;
+    for (var y = ymin; y <= ymax; y++) {
+      var k = [];
+      for (i = 0; i < n; i++) {
+        var a = c[i], b = c[(i + 1) % n];
+        if ((a[1] <= y && y < b[1]) || (b[1] <= y && y < a[1])) k.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+      }
+      k.sort(function (p, q) { return p - q; });
+      var r = [];
+      for (var j = 0; j < k.length - 1; j += 2) r.push([k[j], k[j + 1]]);
+      ar[y] = r;
+    }
+    return { ar: ar, ymin: ymin, ymax: ymax };
+  }
+  function isik(x, y, der) {
+    var yuk = Math.min(1, der / 140), pr = 0;
+    [[MX - 190, MY - 150], [MX - 150, MY + 20]].forEach(function (l) {
+      pr = Math.max(pr, Math.exp(-Math.pow(Math.hypot(x - l[0], y - l[1]) / 130, 2)));
+    });
+    return [Math.max(0, Math.min(1, 0.58 + 0.27 * yuk + 0.35 * pr)), pr];
+  }
+
+  function doldur() {
+    ctx.font = 'bold ' + TPX + 'px ' + FONT; THW = ctx.measureText(ISIM).width / 2 + 16;
+    var c = cerceve(), T = tarama(c), ar = T.ar;
+    var kisalar = KELIMELER.slice().sort(function (a, b) { return a.length - b.length; }).slice(0, 8);
+    function satirAraliklari(ry) {
+      var y0 = Math.trunc(ry - KUTU / 2), ym = Math.trunc(ry), y1 = Math.trunc(ry + KUTU / 2), res = [];
+      (ar[ym] || []).forEach(function (ab) {
+        var sol = ab[0], sag = ab[1];
+        [y0, y1].forEach(function (yy) {
+          if (sol > sag) return;
+          var es = (ar[yy] || []).filter(function (cd) { return cd[0] < sag && cd[1] > sol; });
+          if (!es.length) { sol = 1; sag = 0; return; }
+          sol = Math.max(sol, es[0][0]); sag = Math.min(sag, es[0][1]);
+        });
+        if (sag - sol > 30) res.push([sol + 3, sag - 3]);
+      });
+      if (Math.abs(ry - TY) < TPX * 0.5 + KUTU) {   // ortada isim icin bosluk birak
+        var out = [];
+        res.forEach(function (r) {
+          if (r[0] < MX - THW && r[1] > MX + THW) {
+            if (MX - THW - r[0] > 30) out.push([r[0], MX - THW]);
+            if (r[1] - (MX + THW) > 30) out.push([MX + THW, r[1]]);
+          } else out.push(r);
+        });
+        res = out;
+      }
+      return res;
+    }
+    var list = [], ry = T.ymin + 9;
+    while (ry < T.ymax - 6) {
+      satirAraliklari(ry).forEach(function (s) {
+        var sol = s[0], sag = s[1], bos = sag - sol, sec = [], kul = 0;
+        while (true) {
+          var kalan = bos - kul - BOSLUK * sec.length, ad = [];
+          sample(KELIMELER, 10).concat(kisalar).forEach(function (m) {
+            var p = pick(PUNTOLAR), w = olc(m, p);
+            if (w <= kalan) ad.push([m, p, w]);
+          });
+          if (!ad.length) break;
+          var se;
+          if (kalan < 160) se = ad.reduce(function (a, b) { return b[2] > a[2] ? b : a; });
+          else se = pick(ad);
+          sec.push(se); kul += se[2];
+        }
+        if (!sec.length) return;
+        var n = sec.length, bo = n === 1 ? 0 : Math.min(24, (bos - kul) / (n - 1));
+        var top = kul + bo * (n - 1), x = sol + (bos - top) / 2;
+        sec.forEach(function (e) { list.push({ x: x + e[2] / 2, y: ry, m: e[0], p: e[1] }); x += e[2] + bo; });
+      });
+      ry += SATIR;
+    }
+    list.forEach(function (k) {
+      var der = Infinity;
+      for (var i = 0; i < c.length; i += 3) der = Math.min(der, Math.hypot(k.x - c[i][0], k.y - c[i][1]));
+      var aci = ((Math.atan2(k.x - MX, -(k.y - MY)) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      k.key = [Math.floor(der / 30), aci];
+      var l = isik(k.x, k.y, der); k.isik = l[0]; k.pr = l[1];
+    });
+    list.sort(function (a, b) { return a.key[0] - b.key[0] || a.key[1] - b.key[1]; });
+    return list;
+  }
+
+  var kare, sonraki, aktif, gorunen, kelimeler;
+  function yenile() {
+    kare = 0; sonraki = 0; aktif = new Map(); gorunen = [];
+    var liste = doldur(), aralik = KURULUM * 60 / Math.max(1, liste.length);
+    kelimeler = liste.map(function (k, i) {
+      var renk = mix(KOYU, pick(KIRMIZILAR), k.isik);
+      renk = mix(renk, '#ff9a9a', 0.55 * Math.max(0, k.pr - 0.35));
+      return { k: k, zaman: Math.floor(i * aralik), renk: renk, arka1: mix(BG, renk, .42), arka2: mix(BG, renk, .20),
+               on: BG, hale: BG, ox1: k.x, ox2: k.x, oy1: k.y, oy2: k.y };
+    });
+  }
+  function parlat(w, sure) { aktif.set(w, [kare, sure]); }
+
+  function guncelle() {
+    kare++;
+    while (sonraki < kelimeler.length && kelimeler[sonraki].zaman <= kare) {
+      var w = kelimeler[sonraki]; gorunen.push(w); parlat(w, 36); sonraki++;
+    }
+    if (kare > 40 && kare % 4 === 0 && gorunen.length) parlat(pick(gorunen), 40 + Math.floor(Math.random() * 31));
+    var biten = [];
+    aktif.forEach(function (v, w) {
+      var t = (kare - v[0]) / v[1];
+      if (t >= 1) { w.on = w.renk; w.hale = BG; biten.push(w); }
+      else {
+        var g = Math.pow(Math.max(0, (t - .25) / .75), .7);
+        w.on = mix(PARLAMA, w.renk, g);
+        w.hale = mix(BG, HALE, .8 * Math.pow(1 - t, 1.5));
+      }
+    });
+    biten.forEach(function (w) { aktif.delete(w); });
+    if (SALINIM) {
+      var s = Math.sin(kare * SALINIM);
+      gorunen.forEach(function (w) {
+        w.ox1 = w.k.x + D1 * (.9 + .9 * s); w.ox2 = w.k.x + D2 * (.9 + .9 * s);
+        w.oy1 = w.k.y + D1 * .8; w.oy2 = w.k.y + D2 * .8;
+      });
+    }
+  }
+
+  function ciz() {
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+    var i, w;
+    for (i = 0; i < gorunen.length; i++) { w = gorunen[i]; ctx.font = fnt(w.k.p); ctx.fillStyle = w.arka2; ctx.fillText(w.k.m, w.ox2, w.oy2); }
+    for (i = 0; i < gorunen.length; i++) { w = gorunen[i]; ctx.font = fnt(w.k.p); ctx.fillStyle = w.arka1; ctx.fillText(w.k.m, w.ox1, w.oy1); }
+    aktif.forEach(function (v, w) { ctx.font = fnt(w.k.p + 3); ctx.fillStyle = w.hale; ctx.fillText(w.k.m, w.k.x, w.k.y); });
+    for (i = 0; i < gorunen.length; i++) { w = gorunen[i]; ctx.font = fnt(w.k.p); ctx.fillStyle = w.on; ctx.fillText(w.k.m, w.k.x, w.k.y); }
+    isimCiz();
+  }
+
+  function isimCiz() {
+    var bas = KURULUM * 60 + 30;               // kalp tamamen dolunca en son belirir
+    if (kare < bas) return;
+    var t = Math.min(1, (kare - bas) / 80), sw = Math.sin(kare * SALINIM);
+    var renk = '#ff2a2a', g = Math.pow(Math.max(0, (t - .25) / .75), .7);
+    ctx.font = fnt(TPX / PX);
+    ctx.fillStyle = mix(BG, renk, .20); ctx.fillText(ISIM, MX + D2 * (.9 + .9 * sw), TY + D2 * .8);
+    ctx.fillStyle = mix(BG, renk, .42); ctx.fillText(ISIM, MX + D1 * (.9 + .9 * sw), TY + D1 * .8);
+    if (t < 1) { ctx.font = fnt(TPX / PX + 3); ctx.fillStyle = mix(BG, HALE, .8 * Math.pow(1 - t, 1.5)); ctx.fillText(ISIM, MX, TY); ctx.font = fnt(TPX / PX); }
+    ctx.fillStyle = mix(PARLAMA, renk, g); ctx.fillText(ISIM, MX, TY);
+  }
+
+  var last = 0, acc = 0;
+  function dongu(ts) {
+    if (!last) last = ts;
+    acc += Math.min(ts - last, 100); last = ts;
+    while (acc >= 16) { guncelle(); acc -= 16; }
+    ciz();
+    requestAnimationFrame(dongu);
+  }
+  cv.addEventListener('click', yenile);
+  document.addEventListener('keydown', function (e) { if (e.code === 'Space') { e.preventDefault(); yenile(); } });
+  yenile();
+  requestAnimationFrame(dongu);
+})();
+</script>
+<script src="project-menu.js"></script>
+</body>
+</html>
