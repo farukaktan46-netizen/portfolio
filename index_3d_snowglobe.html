@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII 3D Snow Globe</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+canvas#out{height:100vh;max-width:100vw;aspect-ratio:588/1280;object-fit:contain;touch-action:none;cursor:grab}
+#err{color:#fff;font:16px sans-serif;padding:24px;display:none}
+.controls{position:fixed;z-index:2;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 58px));transform:translateX(-50%);width:min(360px,calc(100% - 28px));padding:12px 15px;border:1px solid #ffffff38;border-radius:16px;background:#070a12cc;backdrop-filter:blur(12px);color:#fff;font:11px system-ui,sans-serif}
+.control-row{display:grid;grid-template-columns:66px 1fr 40px;gap:10px;align-items:center;margin:3px 0 9px}
+.control-row:last-of-type{margin-bottom:2px}
+.control-row input{width:100%;accent-color:#e4edff}
+.control-value{text-align:right;font-variant-numeric:tabular-nums}
+.control-row input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media(max-height:650px){.controls{bottom:max(62px,calc(env(safe-area-inset-bottom) + 50px));padding:8px 12px}.control-row{margin-bottom:5px}}
+</style></head><body>
+<canvas id="out" width="588" height="1280"></canvas>
+<div id="err">Bu tarayıcı WebGL desteklemiyor.</div>
+<section class="controls" aria-label="Görüntü ayarları">
+  <label class="control-row"><span>Parlaklık</span><input id="brightness" type="range" min="80" max="190" value="135" aria-label="Görüntü parlaklığı"><span class="control-value" id="brightness-value">135%</span></label>
+  <label class="control-row"><span>Yakınlaştır</span><input id="zoom" type="range" min="60" max="220" value="100" aria-label="Yakınlaştırma"><span class="control-value" id="zoom-value">100%</span></label>
+</section>
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2 res;
+uniform vec3 ro,cr,cu,cf;
+uniform float T,psi,bob,sway,inside,brightness;
+uniform vec3 pc;
+const vec3 DC=vec3(0.,2.0,0.);
+const float DR=4.6;
+const vec3 LAMP=vec3(-2.6,3.4,-1.0);
+
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
+float sdSphere(vec3 p,float r){return length(p)-r;}
+float sdEll(vec3 p,vec3 r){float k0=length(p/r);float k1=length(p/(r*r));return k0*(k0-1.)/k1;}
+float sdCap(vec3 p,vec3 a,vec3 b,float r){vec3 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h)-r;}
+float sdCone2(vec3 p,float h,float r1,float r2){
+  vec2 q=vec2(length(p.xz),p.y);
+  vec2 k1=vec2(r2,h);vec2 k2=vec2(r2-r1,2.*h);
+  vec2 ca=vec2(q.x-min(q.x,(q.y<0.)?r1:r2),abs(q.y)-h);
+  vec2 cb=q-k1+k2*clamp(dot(k1-q,k2)/dot(k2,k2),0.,1.);
+  float s=(cb.x<0.&&ca.y<0.)?-1.:1.;
+  return s*sqrt(min(dot(ca,ca),dot(cb,cb)));}
+float sdBox(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+vec2 U(vec2 a,vec2 b){return a.x<b.x?a:b;}
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+
+vec2 woman(vec3 p){
+  vec3 q=p-vec3(0.,.55,0.);q.z*=1.1;
+  float dress=sdCone2(q,.47,.56,.2);
+  float torso=sdEll(p-vec3(0.,1.15,0.),vec3(.17,.22,.11));
+  float sh=sdEll(p-vec3(0.,1.31,0.),vec3(.22,.06,.1));
+  float body=smin(smin(dress,torso,.08),sh,.06);
+  float arm1=min(sdCap(p,vec3(.21,1.30,0.),vec3(.30,1.08,.14),.052),sdCap(p,vec3(.30,1.08,.14),vec3(.14,1.25,.40),.046));
+  float arm2=min(sdCap(p,vec3(-.21,1.30,0.),vec3(-.30,1.08,.14),.052),sdCap(p,vec3(-.30,1.08,.14),vec3(-.14,1.25,.40),.046));
+  body=smin(body,min(arm1,arm2),.03);
+  float hj=sdEll(p-vec3(0.,1.51,-.005),vec3(.145,.17,.15));
+  hj=max(hj,-sdEll(p-vec3(0.,1.49,.105),vec3(.095,.115,.1)));
+  float drape=sdEll(p-vec3(0.,1.31,.02),vec3(.26,.15,.16));
+  hj=smin(hj,drape,.05);
+  vec2 r=vec2(body,7.);
+  r=U(r,vec2(hj,7.));
+  r=U(r,vec2(sdEll(p-vec3(0.,1.50,.01),vec3(.105,.125,.11)),8.));
+  r=U(r,vec2(min(sdSphere(p-vec3(.14,1.25,.41),.036),sdSphere(p-vec3(-.14,1.25,.41),.036)),8.));
+  r=U(r,vec2(min(sdSphere(p-vec3(.042,1.515,.102),.012),sdSphere(p-vec3(-.042,1.515,.102),.012)),12.));
+  r=U(r,vec2(sdSphere(p-vec3(0.,1.485,.118),.017),8.));
+  r=U(r,vec2(sdEll(p-vec3(0.,1.44,.098),vec3(.028,.007,.012)),14.));
+  return r;}
+
+vec2 man(vec3 p){
+  float legs=min(sdCap(p,vec3(.085,.09,0.),vec3(.09,.88,0.),.082),sdCap(p,vec3(-.085,.09,0.),vec3(-.09,.88,0.),.082));
+  float torso=sdEll(p-vec3(0.,1.13,0.),vec3(.2,.4,.12));
+  float sh=sdEll(p-vec3(0.,1.49,0.),vec3(.265,.085,.11));
+  float body=smin(smin(legs,torso,.1),sh,.08);
+  float a1=min(sdCap(p,vec3(.28,1.47,0.),vec3(.34,1.22,.12),.062),sdCap(p,vec3(.34,1.22,.12),vec3(.12,1.12,.40),.054));
+  float a2=min(sdCap(p,vec3(-.28,1.47,0.),vec3(-.42,1.28,.12),.062),sdCap(p,vec3(-.42,1.28,.12),vec3(-.36,1.42,.46),.054));
+  body=smin(body,min(a1,a2),.04);
+  vec2 r=vec2(body,9.);
+  r=U(r,vec2(sdEll(p-vec3(0.,1.36,.088),vec3(.065,.15,.045)),11.));
+  r=U(r,vec2(sdCap(p,vec3(0.,1.5,0.),vec3(0.,1.58,0.),.05),8.));
+  r=U(r,vec2(min(sdSphere(p-vec3(.12,1.12,.41),.04),sdSphere(p-vec3(-.36,1.42,.47),.04)),8.));
+  r=U(r,vec2(min(sdEll(p-vec3(.09,.04,.05),vec3(.06,.04,.11)),sdEll(p-vec3(-.09,.04,.05),vec3(.06,.04,.11))),13.));
+  r=U(r,vec2(sdEll(p-vec3(0.,1.68,.01),vec3(.098,.125,.11)),8.));
+  float hair=sdEll(p-vec3(0.,1.725,-.012),vec3(.108,.12,.118));
+  hair=max(hair,1.672-p.y);
+  hair=smin(hair,sdEll(p-vec3(0.,1.80,.035),vec3(.07,.045,.09)),.03);
+  r=U(r,vec2(hair,10.));
+  float beard=sdEll(p-vec3(0.,1.655,.018),vec3(.103,.115,.116));
+  beard=max(beard,p.y-1.665);
+  beard=max(beard,-sdSphere(p-vec3(0.,1.635,.125),.032));
+  r=U(r,vec2(beard,10.));
+  r=U(r,vec2(sdEll(p-vec3(0.,1.648,.108),vec3(.038,.011,.014)),10.));
+  r=U(r,vec2(min(sdSphere(p-vec3(.04,1.693,.104),.011),sdSphere(p-vec3(-.04,1.693,.104),.011)),12.));
+  r=U(r,vec2(min(sdEll(p-vec3(.04,1.717,.102),vec3(.03,.008,.01)),sdEll(p-vec3(-.04,1.717,.102),vec3(.03,.008,.01))),10.));
+  r=U(r,vec2(sdSphere(p-vec3(0.,1.672,.122),.02),8.));
+  return r;}
+
+vec2 couple(vec3 p){
+  vec3 q=p-pc;
+  q.xz=rot(psi)*q.xz;
+  q.xy=rot(sway)*q.xy;
+  q.y-=bob;
+  vec2 m=man(q-vec3(0.,0.,-.30));
+  vec3 w=q-vec3(0.,0.,.30);w.xz=-w.xz;
+  return U(m,woman(w));}
+
+vec2 map(vec3 p){
+  float rad=length(p.xz);
+  vec2 r=vec2(max(rad-4.3,abs(p.y+1.0)-1.0),p.y>-0.06?1.:2.);
+  r=U(r,vec2(max(rad-6.2,abs(p.y+2.12)-0.12),3.));
+  vec3 t=p-vec3(5.2,-2.0,-0.5);
+  float tr=1e9;
+  for(int i=0;i<3;i++){float fi=float(i);tr=min(tr,sdCone2(t-vec3(0.,.9+fi*1.0,0.),.9,1.25-fi*.28,.05));}
+  r=U(r,vec2(tr,4.));
+  r=U(r,vec2(sdCap(p,vec3(-2.6,0.,-1.),vec3(-2.6,3.1,-1.),.06),5.));
+  r=U(r,vec2(sdBox(p-vec3(-2.6,.12,-1.),vec3(.14,.12,.14)),5.));
+  r=U(r,vec2(sdBox(p-LAMP,vec3(.22,.32,.22)),6.));
+  r=U(r,vec2(sdBox(p-LAMP-vec3(0.,.42,0.),vec3(.3,.07,.3)),5.));
+  vec3 cb=p-vec3(pc.x,.9,pc.z);
+  float bd=length(cb)-1.3;
+  if(bd<.25)r=U(r,couple(p));else r.x=min(r.x,bd+.0)*1.0;
+  return r;}
+
+vec3 calcN(vec3 p){vec2 e=vec2(1.,-1.)*.0035;
+  return normalize(e.xyy*map(p+e.xyy).x+e.yyx*map(p+e.yyx).x+e.yxy*map(p+e.yxy).x+e.xxx*map(p+e.xxx).x);}
+
+vec3 albedo(float m,vec3 p){
+  if(m<1.5){float n=noise(p.xz*6.)*.5+noise(p.xz*17.)*.5;return vec3(.5,.54,.7)*(.7+.3*n);}
+  if(m<2.5){float a=atan(p.z,p.x);float s=step(.5,fract(a*3.8197));return vec3(.55,.58,.72)*(.7+.3*s)*(.8+.2*step(.5,fract(p.y*1.5)));}
+  if(m<3.5)return vec3(.62,.3,.16)*(.85+.15*noise(p.xz*3.));
+  if(m<4.5){float b=step(.5,fract(p.y*2.2));return vec3(.12,.5,.25)*(.75+.25*b)*(.85+.15*noise(p.xz*10.+p.y*5.));}
+  if(m<5.5)return vec3(.25,.25,.3);
+  if(m<6.5)return vec3(1.,.82,.35);
+  if(m<7.5)return vec3(.012,.014,.02);
+  if(m<8.5)return vec3(.82,.56,.44);
+  if(m<9.5)return vec3(.012,.014,.02);
+  if(m<10.5)return vec3(.14,.09,.07);
+  if(m<11.5)return vec3(.45,.45,.52);
+  if(m<12.5)return vec3(.02,.02,.03);
+  if(m<13.5)return vec3(.08,.08,.1);
+  return vec3(.75,.32,.35);}
+
+void main(){
+  vec2 uv=gl_FragCoord.xy/res-.5;
+  vec3 rd=normalize(cf+cr*uv.x*.735+cu*uv.y*1.6);
+  float t=.05;vec2 h=vec2(1e9,0.);bool hit=false;
+  for(int i=0;i<110;i++){
+    h=map(ro+rd*t);
+    if(h.x<.0015*t){hit=true;break;}
+    t+=h.x*.85;
+    if(t>60.)break;}
+  vec3 col=vec3(0.);
+  // dome analytic
+  vec3 oc=ro-DC;float b=dot(oc,rd),c=dot(oc,oc)-DR*DR,disc=b*b-c;
+  float tg=-b-sqrt(max(disc,0.));
+  bool glass=(inside<.5)&&disc>0.&&tg>0.;
+  bool inDome=glass?false:false;
+  if(hit){
+    vec3 p=ro+rd*t;vec3 n=calcN(p);float m=h.y;
+    vec3 al=albedo(m,p);
+    vec3 lv=LAMP-p;float ld=length(lv);lv/=ld;
+    float lamp=max(dot(n,lv),0.)*9./(1.+ld*ld*.35);
+    vec3 moon=normalize(vec3(.4,.8,.5));
+    float mo=max(dot(n,moon),0.);
+    float rim=pow(1.-max(dot(n,-rd),0.),2.5);
+    float head=max(dot(n,-rd),0.);
+    bool person=(m>6.5&&m<14.5);
+    vec3 lit=al*(vec3(.16,.18,.3)+vec3(1.,.72,.35)*lamp*.55+vec3(.35,.45,.75)*mo*.9);
+    if(person){lit+=al*head*.8+vec3(.55,.65,1.)*rim*1.5+vec3(1.,.7,.4)*rim*.15*max(dot(n,lv),0.)*2.;
+      if(m>7.5&&m<8.5)lit=lit*.8+al*.15;}
+    else lit+=vec3(.2,.25,.4)*rim*.25;
+    if(m>5.5&&m<6.5)lit=vec3(1.,.8,.35)*1.8;
+    // zemin: çift altında gölge
+    if(m<1.5){float d2=length(p.xz-pc.xz);lit*=1.-.55*exp(-d2*d2*2.2);}
+    col=lit;
+    // lamba ışıltısı
+  } else {
+    if(disc>0.&&(inside>.5||tg>0.)){col=vec3(.03,.045,.1)+vec3(.02,.03,.06)*(rd.y*.5+.5);} else col=vec3(0.);
+  }
+  // lamba halo
+  vec3 lo=LAMP-ro;float lt=dot(lo,rd);
+  if(lt>0.){float dl=length(lo-rd*lt);col+=vec3(1.,.7,.25)*.6*exp(-dl*dl*3.)*step(lt,hit?t:1e9);}
+  // cam
+  if(glass){
+    vec3 gp=ro+rd*tg;vec3 gn=normalize(gp-DC);
+    float f=pow(1.-abs(dot(gn,rd)),3.);
+    vec3 ld=normalize(vec3(-.5,.7,.6));
+    float sp=pow(max(dot(reflect(rd,gn),ld),0.),40.);
+    col=col*(1.-.15*f)+vec3(.55,.7,1.)*f*.55+vec3(1.)*sp*1.4;
+  }
+  col=pow(clamp(col*brightness,0.,1.5),vec3(.8));
+  gl_FragColor=vec4(col,1.);
+}
+</script>
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}
+</script>
+<script>
+// Sürükle: kamerayı döndür · Tıkla: duraklat / devam
+const W=588,H=1280,T=16.4,CW=4,CH=8,COLS=147,ROWS=160,RAMP=" .:-=+*#%@",F=800;
+const GW=294,GH=640;
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const cGL=mk(GW,GH),cF=mk(W,H),cS=mk(COLS,ROWS),cO=document.getElementById('out');
+const g=cF.getContext('2d'),gS=cS.getContext('2d',{willReadFrequently:true}),gO=cO.getContext('2d');
+const gl=cGL.getContext('webgl',{preserveDrawingBuffer:true,antialias:false});
+if(!gl){document.getElementById('err').style.display='block';cO.style.display='none';throw 0}
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){console.error(gl.getShaderInfoLog(s));}return s}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,document.getElementById('vs').textContent));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,document.getElementById('fs').textContent));gl.linkProgram(pr);gl.useProgram(pr);
+if(!gl.getProgramParameter(pr,gl.LINK_STATUS))console.error(gl.getProgramInfoLog(pr));
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U_=n=>gl.getUniformLocation(pr,n);
+const u={res:U_('res'),ro:U_('ro'),cr:U_('cr'),cu:U_('cu'),cf:U_('cf'),T:U_('T'),psi:U_('psi'),bob:U_('bob'),sway:U_('sway'),inside:U_('inside'),brightness:U_('brightness'),pc:U_('pc')};
+gl.viewport(0,0,GW,GH);
+
+function rnd(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=rnd(11),Ur=(a,b)=>a+(b-a)*R();
+const flakes=[];for(let i=0;i<650;i++){let x,y,z;do{x=Ur(-4.4,4.4);z=Ur(-4.4,4.4);y=Ur(0,6.2)}while(x*x+(y-2)**2+z*z>19);flakes.push({x,y,z,v:Ur(.35,.8),w:Ur(.8,2),p:Ur(0,6.3)})}
+const sm=x=>x*x*(3-2*x);
+const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const brightnessControl=document.getElementById('brightness'),brightnessValue=document.getElementById('brightness-value');
+const zoomControl=document.getElementById('zoom'),zoomValue=document.getElementById('zoom-value');
+let brightness=1.35,userZoom=1,dragYaw=0,cam;
+function setBrightness(value){
+  brightness=Math.min(1.9,Math.max(.8,value));
+  brightnessControl.value=String(Math.round(brightness*100));
+  brightnessValue.textContent=brightnessControl.value+'%';
+}
+function setZoom(value){
+  userZoom=Math.min(2.2,Math.max(.6,value));
+  zoomControl.value=String(Math.round(userZoom*100));
+  zoomValue.textContent=zoomControl.value+'%';
+}
+function setCam(t){
+  let k;if(t<2.5)k=0;else if(t<6.5)k=sm((t-2.5)/4);else if(t<11)k=1;else if(t<14.8)k=1-sm((t-11)/3.8);else k=0;
+  const dist=16.5*Math.pow(1.95/16.5,k)*userZoom,pitch=.30+(.12-.30)*k;
+  const yaw=(0.55*Math.sin(t*.4)+ (1-k)*0.5*Math.sin(t*.8))*(1+k*.6)+dragYaw;
+  const pcx=.25*Math.sin(t*.5),pcz=.25*Math.cos(t*.43);
+  const tgt=[pcx*k,.6+.55*k,pcz*k];
+  const pos=[tgt[0]+dist*Math.sin(yaw)*Math.cos(pitch),tgt[1]+dist*Math.sin(pitch),tgt[2]+dist*Math.cos(yaw)*Math.cos(pitch)];
+  const f=norm([tgt[0]-pos[0],tgt[1]-pos[1],tgt[2]-pos[2]]),r=norm(cross(f,[0,1,0])),up=cross(r,f);
+  cam={pos,f,r,up,dist,k,pc:[pcx,0,pcz]};
+}
+function renderGL(t){
+  setCam(t);
+  gl.uniform2f(u.res,GW,GH);gl.uniform3fv(u.ro,cam.pos);gl.uniform3fv(u.cr,cam.r);gl.uniform3fv(u.cu,cam.up);gl.uniform3fv(u.cf,cam.f);
+  gl.uniform1f(u.T,t);gl.uniform1f(u.psi,.55*t+.45*Math.sin(t*.9));gl.uniform1f(u.bob,.03*Math.abs(Math.sin(t*3.1)));gl.uniform1f(u.sway,.06*Math.sin(t*1.7));
+  gl.uniform1f(u.inside,cam.dist<4.6?1:0);gl.uniform1f(u.brightness,brightness);gl.uniform3fv(u.pc,cam.pc);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  g.imageSmoothingEnabled=true;g.drawImage(cGL,0,0,W,H);
+  // kar taneleri
+  if(cam.dist<30){g.fillStyle='#fff';
+    for(const s of flakes){
+      let y=((s.y-s.v*t)%6.2+6.2)%6.2;
+      const p=[s.x+.2*Math.sin(s.w*t+s.p),y,s.z+.2*Math.cos(s.w*t+s.p)];
+      if(p[0]*p[0]+(p[1]-2)**2+p[2]*p[2]>20)continue;
+      const d=[p[0]-cam.pos[0],p[1]-cam.pos[1],p[2]-cam.pos[2]],z=dot(d,cam.f);if(z<.3)continue;
+      const sx=W/2+F*dot(d,cam.r)/z,sy=H/2-F*dot(d,cam.up)/z,rr=Math.min(5,Math.max(1.1,F*.03/z));
+      g.beginPath();g.arc(sx,sy,rr,0,6.283);g.fill();}}
+}
+function drawNameOnBase(){
+  const p=[0,-2.16,5.25],d=[p[0]-cam.pos[0],p[1]-cam.pos[1],p[2]-cam.pos[2]],z=dot(d,cam.f);
+  if(z<=.2)return;
+  const x=W/2+F*dot(d,cam.r)/z,y=H/2-F*dot(d,cam.up)/z;
+  if(x<0||x>W||y<0||y>H)return;
+  g.save();g.textAlign='center';g.textBaseline='middle';g.font=`bold ${Math.max(14,Math.min(27,330/z))}px Georgia,serif`;
+  g.lineWidth=3;g.strokeStyle='rgba(12,10,12,.9)';g.fillStyle='rgba(255,235,203,.98)';
+  g.strokeText('Tülayım',x,y);g.fillText('Tülayım',x,y);g.restore();
+}
+const atlas=[];
+{const c=mk(CW,CH),q=c.getContext('2d',{willReadFrequently:true});
+ for(const ch of RAMP){q.clearRect(0,0,CW,CH);q.fillStyle='#fff';q.font='6.8px "DejaVu Sans Mono",Menlo,Consolas,monospace';q.textBaseline='top';q.fillText(ch,0,0);
+  const d=q.getImageData(0,0,CW,CH).data,m=new Float32Array(CW*CH);for(let i=0;i<CW*CH;i++)m[i]=d[i*4+3]/255;atlas.push(m)}}
+const outImg=gO.createImageData(W,H);
+function ascii(){
+  gS.imageSmoothingEnabled=true;gS.imageSmoothingQuality='high';gS.drawImage(cF,0,0,COLS,ROWS);
+  const d=gS.getImageData(0,0,COLS,ROWS).data,o=outImg.data;
+  for(let i=0;i<o.length;i+=4){o[i]=o[i+1]=o[i+2]=0;o[i+3]=255}
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const i=(r*COLS+c)*4,R_=d[i],G=d[i+1],B=d[i+2];
+    let lum=Math.pow(Math.min(1,(0.299*R_+0.587*G+0.114*B)/255*1.4),0.75);
+    const idx=Math.min(RAMP.length-1,Math.floor(lum*(RAMP.length-1)+0.5));if(!idx)continue;
+    const mx=Math.max(R_,G,B,1),f=Math.max(mx,140)*1.2/mx;
+    const cr=Math.min(255,R_*f),cg=Math.min(255,G*f),cb=Math.min(255,B*f),m=atlas[idx];
+    for(let y=0;y<CH;y++){let p=((r*CH+y)*W+c*CW)*4;for(let x=0;x<CW;x++,p+=4){const a=m[y*CW+x];o[p]=cr*a;o[p+1]=cg*a;o[p+2]=cb*a}}}
+  gO.putImageData(outImg,0,0);
+}
+let t0=null,paused=false,tp=0,moved=false;
+window.__t=null;
+function loop(ts){if(t0===null)t0=ts;if(!paused)tp=((ts-t0)/1000)%T;else t0=ts-tp*1000;
+  if(window.__t!==null)tp=window.__t;
+  renderGL(tp);drawNameOnBase();ascii();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+brightnessControl.addEventListener('input',()=>setBrightness(Number(brightnessControl.value)/100));
+zoomControl.addEventListener('input',()=>setZoom(Number(zoomControl.value)/100));
+cO.addEventListener('wheel',e=>{e.preventDefault();setZoom(userZoom*Math.exp(-e.deltaY*.001))},{passive:false});
+let dx=null;const pointers=new Map();let pinchDistance=0,pinchZoom=1;
+cO.addEventListener('pointerdown',e=>{
+  cO.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===2){const p=[...pointers.values()];pinchDistance=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);pinchZoom=userZoom;moved=true;dx=null}
+  else{dx=e.clientX;moved=false}
+});
+cO.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId))return;
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===2){const p=[...pointers.values()],distance=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);if(pinchDistance>0)setZoom(pinchZoom*distance/pinchDistance);moved=true;return}
+  if(dx===null)return;const d=e.clientX-dx;if(Math.abs(d)>2)moved=true;dragYaw+=d*0.006;dx=e.clientX;
+});
+const finishPointer=e=>{
+  pointers.delete(e.pointerId);
+  if(pointers.size===1){const p=pointers.values().next().value;dx=p[0]}
+  else dx=null;
+  if(pointers.size===0){if(!moved)paused=!paused;moved=false;pinchDistance=0}
+};
+cO.addEventListener('pointerup',finishPointer);cO.addEventListener('pointercancel',finishPointer);
+setBrightness(1.35);setZoom(1);
+</script></body></html>
