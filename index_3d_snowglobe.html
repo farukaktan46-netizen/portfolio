@@ -7,20 +7,11 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden}
 body{display:flex;align-items:center;justify-content:center}
 canvas#out{height:100vh;max-width:100vw;aspect-ratio:588/1280;object-fit:contain;touch-action:none;cursor:grab}
 #err{color:#fff;font:16px sans-serif;padding:24px;display:none}
-.controls{position:fixed;z-index:2;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 58px));transform:translateX(-50%);width:min(360px,calc(100% - 28px));padding:12px 15px;border:1px solid #ffffff38;border-radius:16px;background:#070a12cc;backdrop-filter:blur(12px);color:#fff;font:11px system-ui,sans-serif}
-.control-row{display:grid;grid-template-columns:66px 1fr 40px;gap:10px;align-items:center;margin:3px 0 9px}
-.control-row:last-of-type{margin-bottom:2px}
-.control-row input{width:100%;accent-color:#e4edff}
-.control-value{text-align:right;font-variant-numeric:tabular-nums}
-.control-row input:focus-visible{outline:2px solid #fff;outline-offset:3px}
-@media(max-height:650px){.controls{bottom:max(62px,calc(env(safe-area-inset-bottom) + 50px));padding:8px 12px}.control-row{margin-bottom:5px}}
+#help{position:fixed;z-index:2;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 96px);padding:8px 12px;border:1px solid #ffffff24;border-radius:999px;background:#070a12aa;color:#e8edf7;text-align:center;font:10px/1.4 system-ui,sans-serif;letter-spacing:.04em;pointer-events:none}
 </style></head><body>
 <canvas id="out" width="588" height="1280"></canvas>
 <div id="err">Bu tarayıcı WebGL desteklemiyor.</div>
-<section class="controls" aria-label="Görüntü ayarları">
-  <label class="control-row"><span>Parlaklık</span><input id="brightness" type="range" min="80" max="190" value="135" aria-label="Görüntü parlaklığı"><span class="control-value" id="brightness-value">135%</span></label>
-  <label class="control-row"><span>Yakınlaştır</span><input id="zoom" type="range" min="60" max="220" value="100" aria-label="Yakınlaştırma"><span class="control-value" id="zoom-value">100%</span></label>
-</section>
+<div id="help">Sürükle: 360° döndür · Tekerlek / iki parmak: yakınlaştır · Dokun: duraklat</div>
 <script id="fs" type="x-shader/x-fragment">
 precision highp float;
 uniform vec2 res;
@@ -224,21 +215,11 @@ const sm=x=>x*x*(3-2*x);
 const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const brightnessControl=document.getElementById('brightness'),brightnessValue=document.getElementById('brightness-value');
-const zoomControl=document.getElementById('zoom'),zoomValue=document.getElementById('zoom-value');
-let brightness=1.35,userZoom=1,dragYaw=0,cam;
-function setBrightness(value){
-  brightness=Math.min(1.9,Math.max(.8,value));
-  brightnessControl.value=String(Math.round(brightness*100));
-  brightnessValue.textContent=brightnessControl.value+'%';
-}
-function setZoom(value){
-  userZoom=Math.min(2.2,Math.max(.6,value));
-  zoomControl.value=String(Math.round(userZoom*100));
-  zoomValue.textContent=zoomControl.value+'%';
-}
+let userZoom=1,zoomTarget=1,dragYaw=0,cam;
+function setZoom(value){zoomTarget=Math.min(2.8,Math.max(.45,value))}
 function setCam(t){
   let k;if(t<2.5)k=0;else if(t<6.5)k=sm((t-2.5)/4);else if(t<11)k=1;else if(t<14.8)k=1-sm((t-11)/3.8);else k=0;
+  userZoom+=(zoomTarget-userZoom)*.16;
   const dist=16.5*Math.pow(1.95/16.5,k)*userZoom,pitch=.30+(.12-.30)*k;
   const yaw=(0.55*Math.sin(t*.4)+ (1-k)*0.5*Math.sin(t*.8))*(1+k*.6)+dragYaw;
   const pcx=.25*Math.sin(t*.5),pcz=.25*Math.cos(t*.43);
@@ -251,7 +232,7 @@ function renderGL(t){
   setCam(t);
   gl.uniform2f(u.res,GW,GH);gl.uniform3fv(u.ro,cam.pos);gl.uniform3fv(u.cr,cam.r);gl.uniform3fv(u.cu,cam.up);gl.uniform3fv(u.cf,cam.f);
   gl.uniform1f(u.T,t);gl.uniform1f(u.psi,.55*t+.45*Math.sin(t*.9));gl.uniform1f(u.bob,.03*Math.abs(Math.sin(t*3.1)));gl.uniform1f(u.sway,.06*Math.sin(t*1.7));
-  gl.uniform1f(u.inside,cam.dist<4.6?1:0);gl.uniform1f(u.brightness,brightness);gl.uniform3fv(u.pc,cam.pc);
+  gl.uniform1f(u.inside,cam.dist<4.6?1:0);gl.uniform1f(u.brightness,1.5);gl.uniform3fv(u.pc,cam.pc);
   gl.drawArrays(gl.TRIANGLES,0,3);
   g.imageSmoothingEnabled=true;g.drawImage(cGL,0,0,W,H);
   // kar taneleri
@@ -297,20 +278,18 @@ function loop(ts){if(t0===null)t0=ts;if(!paused)tp=((ts-t0)/1000)%T;else t0=ts-t
   if(window.__t!==null)tp=window.__t;
   renderGL(tp);drawNameOnBase();ascii();requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
-brightnessControl.addEventListener('input',()=>setBrightness(Number(brightnessControl.value)/100));
-zoomControl.addEventListener('input',()=>setZoom(Number(zoomControl.value)/100));
-cO.addEventListener('wheel',e=>{e.preventDefault();setZoom(userZoom*Math.exp(-e.deltaY*.001))},{passive:false});
+cO.addEventListener('wheel',e=>{e.preventDefault();setZoom(zoomTarget*Math.exp(-e.deltaY*.0006))},{passive:false});
 let dx=null;const pointers=new Map();let pinchDistance=0,pinchZoom=1;
 cO.addEventListener('pointerdown',e=>{
   cO.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
-  if(pointers.size===2){const p=[...pointers.values()];pinchDistance=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);pinchZoom=userZoom;moved=true;dx=null}
+  if(pointers.size===2){const p=[...pointers.values()];pinchDistance=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);pinchZoom=zoomTarget;moved=true;dx=null}
   else{dx=e.clientX;moved=false}
 });
 cO.addEventListener('pointermove',e=>{
   if(!pointers.has(e.pointerId))return;
   pointers.set(e.pointerId,[e.clientX,e.clientY]);
   if(pointers.size===2){const p=[...pointers.values()],distance=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);if(pinchDistance>0)setZoom(pinchZoom*distance/pinchDistance);moved=true;return}
-  if(dx===null)return;const d=e.clientX-dx;if(Math.abs(d)>2)moved=true;dragYaw+=d*0.006;dx=e.clientX;
+  if(dx===null)return;const d=e.clientX-dx;if(Math.abs(d)>2)moved=true;dragYaw=(dragYaw+d*0.008)%(Math.PI*2);dx=e.clientX;
 });
 const finishPointer=e=>{
   pointers.delete(e.pointerId);
@@ -319,5 +298,4 @@ const finishPointer=e=>{
   if(pointers.size===0){if(!moved)paused=!paused;moved=false;pinchDistance=0}
 };
 cO.addEventListener('pointerup',finishPointer);cO.addEventListener('pointercancel',finishPointer);
-setBrightness(1.35);setZoom(1);
 </script></body></html>
