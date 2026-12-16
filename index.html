@@ -29,6 +29,7 @@
 <a href="#" data-project="0">Güzelim<span>01</span></a>
 <a href="#" data-project="1">Tülay'a Mektup<span>02</span></a>
 <a href="#" data-project="2">Aşk Kalbi<span>03</span></a>
+<a href="#" data-project="3">Kar Küresi<span>04</span></a>
 </nav>
 <nav class="project-navigator" aria-label="Proje geçişi"><button id="previous" type="button" aria-label="Önceki proje">←</button><b id="project-count">01 / 03</b><button id="next" type="button" aria-label="Sonraki proje">→</button></nav>
 <template id="page-0"><!DOCTYPE html>
@@ -977,6 +978,161 @@ transform:translateX(100%);transition:transform .35s cubic-bezier(.2,.8,.2,1)}.p
   document.addEventListener('keydown', function (e) { if (e.code === 'Space') { e.preventDefault(); yenile(); } });
   yenile();
   requestAnimationFrame(dongu);
+})();
+</script>
+</body>
+</html>
+</template>
+<template id="page-3"><!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#05070c">
+<title>Birlikte — Kar Küresi</title>
+<style>
+:root{color-scheme:dark;--glass:rgba(255,255,255,.13);--line:rgba(255,255,255,.23)}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#05070c;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body{display:grid;place-items:center}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.title{position:absolute;top:max(22px,env(safe-area-inset-top));left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 2px 18px #000}
+.title small{font-size:10px;letter-spacing:.35em;text-transform:uppercase;color:#c9d3e6}
+.title h1{font:400 clamp(24px,6vw,42px)/1.15 Georgia,serif;margin:8px 0}
+.controls{position:absolute;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(360px,calc(100% - 32px));padding:14px 16px 12px;border:1px solid var(--line);border-radius:18px;background:rgba(8,12,22,.72);backdrop-filter:blur(14px);box-shadow:0 12px 40px #0008}
+.range-row{display:grid;grid-template-columns:66px 1fr 34px;align-items:center;gap:10px;margin:2px 0 11px;font-size:11px;color:#d4dced}
+.range-row:last-of-type{margin-bottom:3px}
+input[type=range]{width:100%;accent-color:#dbe8ff}
+.range-value{text-align:right;font-variant-numeric:tabular-nums;color:#fff}
+.zoom-row{display:flex;justify-content:center;align-items:center;gap:16px;margin-top:8px}
+.zoom-row button{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;background:var(--glass);color:white;font-size:20px;line-height:1;cursor:pointer}
+.zoom-row button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.zoom-label{min-width:50px;text-align:center;font-size:11px;font-variant-numeric:tabular-nums;color:#d4dced}
+.hint{position:absolute;top:auto;bottom:170px;left:0;right:0;text-align:center;color:#c9d3e6;font-size:10px;letter-spacing:.1em;opacity:.72;pointer-events:none;text-shadow:0 1px 5px #000}
+@media(max-height:650px){.title{top:12px}.title h1{font-size:24px}.controls{bottom:10px;padding:9px 13px}.range-row{margin-bottom:5px}.hint{bottom:126px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Kar küresi içinde siyah giyinmiş bir çift"></canvas>
+<header class="title"><small>küçük bir kış masalı</small><h1>Birlikte</h1></header>
+<p class="hint">Yakınlaştırmak için tekerlek, kaydırıcı veya iki parmak kullan</p>
+<section class="controls" aria-label="Görüntü ayarları">
+  <label class="range-row"><span>Parlaklık</span><input id="brightness" type="range" min="70" max="170" value="125" aria-label="Ekran parlaklığı"><span class="range-value" id="brightness-value">125%</span></label>
+  <label class="range-row"><span>Yakınlaştır</span><input id="zoom" type="range" min="70" max="220" value="100" aria-label="Yakınlaştırma"><span class="range-value" id="zoom-value">100%</span></label>
+  <div class="zoom-row"><button id="zoom-out" type="button" aria-label="Uzaklaştır">−</button><span class="zoom-label">Görünüm</span><button id="zoom-in" type="button" aria-label="Yakınlaştır">+</button></div>
+</section>
+<script>
+(() => {
+  const canvas = document.querySelector('#scene');
+  const ctx = canvas.getContext('2d');
+  const brightness = document.querySelector('#brightness');
+  const brightnessValue = document.querySelector('#brightness-value');
+  const zoom = document.querySelector('#zoom');
+  const zoomValue = document.querySelector('#zoom-value');
+  const flakes = Array.from({length: 150}, (_, i) => ({
+    x: Math.random(), y: Math.random(), size: .7 + Math.random() * 2.2,
+    speed: .12 + Math.random() * .52, drift: (Math.random() - .5) * .045,
+    phase: Math.random() * Math.PI * 2
+  }));
+  const pointers = new Map();
+  let width = 0, height = 0, dpr = 1, zoomLevel = 1, brightnessLevel = 1.25, previousPinch = 0;
+  const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+  const roundRect = (x,y,w,h,r) => {
+    ctx.beginPath(); ctx.roundRect(x,y,w,h,r);
+  };
+  function resize(){
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    width = innerWidth; height = innerHeight;
+    canvas.width = Math.round(width*dpr); canvas.height = Math.round(height*dpr);
+    canvas.style.width = width+'px'; canvas.style.height = height+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  function setZoom(value){
+    zoomLevel = clamp(value,.7,2.2);
+    zoom.value = String(Math.round(zoomLevel*100));
+    zoomValue.textContent = `${zoom.value}%`;
+  }
+  function drawPerson(x,y,s,woman){
+    ctx.save(); ctx.translate(x,y); ctx.scale(s,s);
+    ctx.fillStyle='#08090e';
+    if(woman){
+      // Black winter coat and long skirt.
+      ctx.beginPath();ctx.moveTo(-14,-18);ctx.quadraticCurveTo(-28,-20,-28,-5);ctx.lineTo(-23,10);ctx.lineTo(-30,47);ctx.quadraticCurveTo(0,55,30,47);ctx.lineTo(23,10);ctx.lineTo(28,-5);ctx.quadraticCurveTo(28,-20,14,-18);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#181b23';ctx.beginPath();ctx.moveTo(-12,-16);ctx.lineTo(0,4);ctx.lineTo(12,-16);ctx.lineTo(4,-22);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#252a34';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(0,44);ctx.stroke();
+      ctx.fillStyle='#d9ad91';ctx.fillRect(-5,-28,10,12);
+      ctx.fillStyle='#e7c2a8';ctx.beginPath();ctx.ellipse(0,-39,14,17,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#291a18';ctx.beginPath();ctx.arc(0,-43,15,Math.PI,Math.PI*2);ctx.quadraticCurveTo(15,-40,13,-29);ctx.quadraticCurveTo(6,-35,1,-37);ctx.quadraticCurveTo(-7,-34,-13,-31);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#d9ad91';ctx.lineWidth=5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-23,-10);ctx.lineTo(-30,13);ctx.lineTo(-14,23);ctx.stroke();
+    }else{
+      // Black coat and trousers.
+      ctx.fillStyle='#08090e';roundRect(-20,-19,40,44,10);ctx.fill();
+      ctx.beginPath();ctx.moveTo(-16,17);ctx.lineTo(-3,17);ctx.lineTo(-5,53);ctx.lineTo(-17,53);ctx.closePath();ctx.fill();
+      ctx.beginPath();ctx.moveTo(3,17);ctx.lineTo(16,17);ctx.lineTo(19,53);ctx.lineTo(7,53);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#1b1e27';ctx.beginPath();ctx.moveTo(-10,-17);ctx.lineTo(0,0);ctx.lineTo(10,-17);ctx.lineTo(4,-23);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#292d38';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(0,22);ctx.stroke();
+      ctx.fillStyle='#d9ad91';ctx.fillRect(-5,-29,10,12);
+      ctx.fillStyle='#e7c2a8';ctx.beginPath();ctx.ellipse(0,-40,14,17,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#30201b';ctx.beginPath();ctx.arc(0,-44,15,Math.PI,Math.PI*2);ctx.quadraticCurveTo(16,-39,12,-30);ctx.lineTo(8,-36);ctx.lineTo(-9,-36);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#d9ad91';ctx.lineWidth=5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-19,-11);ctx.lineTo(-14,12);ctx.lineTo(-8,18);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(19,-11);ctx.lineTo(24,7);ctx.lineTo(15,14);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function draw(t){
+    ctx.clearRect(0,0,width,height);
+    ctx.save();ctx.filter=`brightness(${brightnessLevel})`;
+    const bg=ctx.createLinearGradient(0,0,0,height);bg.addColorStop(0,'#101c35');bg.addColorStop(.57,'#263b5b');bg.addColorStop(1,'#080b13');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
+    const scale=Math.min(width/430,height/780)*zoomLevel;
+    const cx=width/2,cy=height*.48;
+    ctx.translate(cx,cy);ctx.scale(scale,scale);
+    // Snowy globe and distant winter sky.
+    const globe=ctx.createRadialGradient(-45,-180,8,0,0,260);globe.addColorStop(0,'#6789b6');globe.addColorStop(.65,'#263d61');globe.addColorStop(1,'#111a2b');
+    ctx.fillStyle=globe;ctx.beginPath();ctx.arc(0,0,220,0,Math.PI*2);ctx.fill();
+    ctx.save();ctx.beginPath();ctx.arc(0,0,216,0,Math.PI*2);ctx.clip();
+    const sky=ctx.createLinearGradient(0,-220,0,220);sky.addColorStop(0,'#304b73');sky.addColorStop(.7,'#192a46');sky.addColorStop(1,'#101a2d');
+    ctx.fillStyle=sky;ctx.fillRect(-220,-220,440,440);
+    // Moon and snowy hills.
+    ctx.fillStyle='rgba(245,248,255,.9)';ctx.beginPath();ctx.arc(110,-135,24,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#cbd8ea';ctx.beginPath();ctx.moveTo(-230,95);ctx.quadraticCurveTo(-100,5,0,100);ctx.quadraticCurveTo(115,20,235,88);ctx.lineTo(235,240);ctx.lineTo(-230,240);ctx.fill();
+    ctx.fillStyle='#edf3fb';ctx.beginPath();ctx.moveTo(-230,130);ctx.quadraticCurveTo(-120,65,-10,130);ctx.quadraticCurveTo(90,72,235,125);ctx.lineTo(235,240);ctx.lineTo(-230,240);ctx.fill();
+    // Winter trees.
+    for(let i=0;i<9;i++){const x=-190+i*47,y=55+(i%3)*15,s=.58+(i%4)*.1;ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle='#142238';ctx.fillRect(-3,0,6,36);ctx.fillStyle='#192c44';for(let j=0;j<3;j++){ctx.beginPath();ctx.moveTo(0,-46+j*19);ctx.lineTo(-18, -8+j*19);ctx.lineTo(18,-8+j*19);ctx.closePath();ctx.fill()}ctx.restore()}
+    // Small warmly lit cabin.
+    ctx.fillStyle='#302a2a';ctx.fillRect(-156,47,58,42);ctx.fillStyle='#453638';ctx.beginPath();ctx.moveTo(-164,48);ctx.lineTo(-127,18);ctx.lineTo(-90,48);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#ffd38a';ctx.fillRect(-147,57,12,15);ctx.fillRect(-124,57,12,15);ctx.fillStyle='#4b3425';ctx.fillRect(-120,69,11,20);
+    // Hugging couple, both in dark clothes.
+    ctx.fillStyle='rgba(0,0,0,.2)';ctx.beginPath();ctx.ellipse(0,92,62,11,0,0,Math.PI*2);ctx.fill();
+    drawPerson(-17,40,1.08,true);drawPerson(22,35,1.08,false);
+    // Falling snow particles.
+    ctx.fillStyle='#fff';for(const f of flakes){const y=((f.y*500-t*f.speed*48)%500+500)%500-250;const x=f.x*500-250+Math.sin(t*.7+f.phase)*18+f.drift*t*10;ctx.globalAlpha=.35+(f.size/3)*.65;ctx.beginPath();ctx.arc(x,y,f.size,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+    ctx.restore();
+    // Glass reflections and circular rim.
+    const shine=ctx.createLinearGradient(-190,-160,190,170);shine.addColorStop(0,'rgba(255,255,255,.25)');shine.addColorStop(.22,'rgba(255,255,255,.02)');shine.addColorStop(.75,'rgba(255,255,255,0)');shine.addColorStop(1,'rgba(255,255,255,.12)');
+    ctx.fillStyle=shine;ctx.beginPath();ctx.arc(0,0,216,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='rgba(224,238,255,.62)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,218,0,Math.PI*2);ctx.stroke();
+    // Wooden base.
+    const base=ctx.createLinearGradient(0,212,0,285);base.addColorStop(0,'#695041');base.addColorStop(.3,'#382820');base.addColorStop(1,'#171313');
+    ctx.fillStyle=base;ctx.beginPath();ctx.moveTo(-150,208);ctx.quadraticCurveTo(0,226,150,208);ctx.lineTo(133,266);ctx.quadraticCurveTo(0,284,-133,266);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='rgba(255,222,178,.45)';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-142,221);ctx.quadraticCurveTo(0,238,142,221);ctx.stroke();
+    ctx.fillStyle='#f3d9b7';ctx.font='italic 19px Georgia,serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=4;ctx.fillText('Tülayım',0,253);ctx.shadowBlur=0;
+    ctx.restore();
+    // Subtle full-screen glow.
+    const glow=ctx.createRadialGradient(cx,cy,30,cx,cy,Math.max(width,height)*.72);glow.addColorStop(0,'rgba(94,132,190,.12)');glow.addColorStop(1,'rgba(0,0,0,.48)');ctx.fillStyle=glow;ctx.fillRect(0,0,width,height);
+    requestAnimationFrame(draw);
+  }
+  brightness.addEventListener('input',()=>{brightnessLevel=Number(brightness.value)/100;brightnessValue.textContent=`${brightness.value}%`});
+  zoom.addEventListener('input',()=>{setZoom(Number(zoom.value)/100)});
+  document.querySelector('#zoom-in').addEventListener('click',()=>setZoom(zoomLevel+.1));
+  document.querySelector('#zoom-out').addEventListener('click',()=>setZoom(zoomLevel-.1));
+  canvas.addEventListener('wheel',event=>{event.preventDefault();setZoom(zoomLevel*Math.exp(-event.deltaY*.001))},{passive:false});
+  canvas.addEventListener('pointerdown',event=>{canvas.setPointerCapture(event.pointerId);pointers.set(event.pointerId,[event.clientX,event.clientY]);if(pointers.size===2){const p=[...pointers.values()];previousPinch=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1])}},{passive:true});
+  canvas.addEventListener('pointermove',event=>{if(!pointers.has(event.pointerId))return;pointers.set(event.pointerId,[event.clientX,event.clientY]);if(pointers.size===2){const p=[...pointers.values()],distance=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);if(previousPinch)setZoom(zoomLevel*distance/previousPinch);previousPinch=distance}},{passive:true});
+  const finish=event=>{pointers.delete(event.pointerId);if(pointers.size<2)previousPinch=0};
+  canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);
+  addEventListener('resize',resize);resize();requestAnimationFrame(draw);
 })();
 </script>
 </body>
