@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050609">
+<title>Lilyumlar — ASCII Bahçesi</title>
+<style>
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#050609;color:#eee}
+body{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.caption{position:fixed;left:clamp(18px,5vw,58px);top:clamp(18px,5vh,50px);pointer-events:none;text-shadow:0 2px 18px #000}
+.caption small{font-size:10px;letter-spacing:.34em;color:#9da1ad;text-transform:uppercase}
+.caption h1{font:400 clamp(24px,5vw,42px)/1.1 Georgia,serif;letter-spacing:.04em;margin:10px 0 0;color:#f5e9ef}
+.hint{position:fixed;top:clamp(20px,5vh,50px);right:clamp(72px,7vw,100px);font-size:10px;letter-spacing:.11em;color:#858b99;text-align:right;line-height:1.7;pointer-events:none}
+.hud{position:fixed;left:clamp(18px,5vw,58px);bottom:clamp(18px,4vh,42px);font-size:10px;letter-spacing:.09em;line-height:1.8;color:#8a8e9a;pointer-events:none}
+.hud strong{font-weight:400;color:#c1bdc8}
+@media(max-width:600px){.hint{top:auto;bottom:clamp(18px,4vh,42px);right:18px;max-width:45%;font-size:9px}.hud{bottom:76px;max-width:44%}}
+@media(prefers-reduced-motion:reduce){.hint{letter-spacing:0}}
+</style>
+</head>
+<body>
+<canvas id="garden" aria-label="ASCII karakterleriyle çizilmiş, dönen lilyum ve gül buketi"></canvas>
+<header class="caption"><small>halilcolak.dev · generative garden</small><h1>Bir buket, bin karakter.</h1></header>
+<p class="hint">Sürükle: 360° döndür<br>Tekerlek / iki parmak: yakınlaştır<br>Boşluk: duraklat · R: yeniden başlat</p>
+<footer class="hud"><strong id="rotation">rotation 030.00°</strong><br><span id="stats">lilyumlar açıyor · ASCII bahçesi</span></footer>
+<script>
+(() => {
+  const canvas = document.querySelector('#garden');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const chars = [' ', '.', ':', ';', '+', '*', 'x', 'o', '#', '@'];
+  const colors = {
+    lily: [[255,246,250],[250,98,168],[214,14,100]],
+    center: [[224,226,172],[190,216,84],[164,60,16]],
+    rose: [[250,230,188],[244,150,150],[214,75,105]],
+    leaf: [[120,170,93],[58,112,58],[16,46,26]],
+    wrap: [[255,236,226],[246,164,184],[150,62,92]],
+    ribbon: [[255,246,237],[255,205,202],[176,120,124]],
+    wing: [[190,240,255],[50,155,255],[22,34,84]],
+    snow: [[215,232,255],[215,232,255],[160,210,255]]
+  };
+  const points = [];
+  const flowers = [];
+  const rand = (() => { let seed = 4; return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; })();
+  let w = 0, h = 0, dpr = 1, elapsed = 0, last = 0, paused = false;
+  let yaw = Math.PI / 6, pitch = 0.10, zoom = 1, zoomTarget = 1, drag = null, pinch = null;
+  const snow = Array.from({length: 260}, () => ({x:rand()*2-1,y:rand()*2-1,z:rand()*2-1,s:.3+rand()*1.3,phase:rand()*7}));
+
+  const add = (x,y,z,material='lily',tone=0,owner=-1,kind=0) => points.push({x,y,z,material,tone,owner,kind});
+  const colorAt = (name,tone) => {
+    const palette=colors[name],t=Math.max(0,Math.min(.999,tone))*2,idx=Math.floor(t);
+    return palette[idx].map((c,k)=>Math.round(c+(palette[idx+1][k]-c)*(t-idx)));
+  };
+  function makeLily(x,y,z,scale,phase) {
+    const id=flowers.length;flowers.push({x,y,z,phase});
+    for(let petal=0;petal<6;petal++){
+      const a=petal*Math.PI/3+phase;
+      for(let row=0;row<20;row++)for(let col=0;col<13;col++){
+        const u=(row+.3)/20,v=(col/12*2-1);
+        const reach=scale*(.18+u*.88);
+        const width=scale*.31*Math.sin(Math.PI*(.08+.92*u))**.8;
+        const r=reach*(.54+.46*Math.max(0,u))*(.36+.64*(1-Math.abs(v)*.36));
+        const side=v*width;
+        const localX=Math.cos(a)*r-Math.sin(a)*side;
+        const localZ=Math.sin(a)*r+Math.cos(a)*side;
+        const curled=(1-u)*.28;
+        const tone=Math.max(0,Math.min(1,.17+u*.70+Math.abs(v)*.18));
+        add(x+localX,y+u*scale*.60+curled,z+localZ,'lily',tone,id,0);
+        if(row%4===0&&col%4===0)add(x+localX*.84,y+u*scale*.60+curled+.008,z+localZ*.84,'lily',.82,id,1);
+      }
+    }
+    for(let i=0;i<7;i++){
+      const a=i*Math.PI*2/6, r=.12*scale;
+      for(let j=0;j<20;j++){
+        const t=j/19;
+        add(x+Math.cos(a)*r*t,y+.08*scale+t*.66*scale,z+Math.sin(a)*r*t,'center',.35+(i%2)*.3,id,2);
+      }
+      add(x+Math.cos(a)*r,y+.73*scale,z+Math.sin(a)*r,'center',.9,id,3);
+    }
+  }
+  function makeRose(x,y,z,scale,cream=false){
+    for(let layer=0;layer<5;layer++){
+      const count=layer===0?5:6+layer;
+      const radius=scale*(.16+layer*.13);
+      for(let petal=0;petal<count;petal++){
+        const a=petal*Math.PI*2/count+layer*.48;
+        for(let r=0;r<7;r++)for(let q=0;q<7;q++){
+          const u=r/6,v=q/6*2-1,span=radius*(.54+.46*u);
+          const edge=span*(1-.18*Math.abs(v)**2);
+          const px=Math.cos(a)*edge-Math.sin(a)*v*radius*.48;
+          const pz=Math.sin(a)*edge+Math.cos(a)*v*radius*.48;
+          const py=(1-u)*radius*.22+Math.abs(v)*radius*.11;
+          add(x+px,y+py,z+pz,'rose',Math.min(1,.24+u*.58+(cream?.12:0)), -1,0);
+        }
+      }
+    }
+  }
+  function makeLeaf(x,y,z,a,length,width){
+    for(let s=0;s<12;s++)for(let v=0;v<7;v++){
+      const u=s/11,q=v/6*2-1,span=Math.sin(Math.PI*u)**.8*width;
+      const r=length*u;
+      add(x+Math.cos(a)*r-Math.sin(a)*q*span,
+        y+.18*u+Math.abs(q)*span*.24,
+        z+Math.sin(a)*r+Math.cos(a)*q*span,
+        'leaf',.18+.68*u-Math.abs(q)*.15,-1,0);
+    }
+  }
+  function makeWrap(){
+    for(let layer=0;layer<2;layer++)for(let i=0;i<2600;i++){
+      const a=i/2600*Math.PI*2,u=rand();
+      const r=.55+u*(1.55+layer*.27);
+      const y=-2.2+u*2.9-layer*.13+Math.sin(a*5+layer)*.12;
+      const fold=.5+.5*Math.sin(a*(layer?9:5)+u*8);
+      add(Math.cos(a)*r,y,Math.sin(a)*r,'wrap',.2+.65*fold);
+    }
+    for(let i=0;i<900;i++){
+      const a=i/900*Math.PI*2;
+      const r=.48+.025*Math.cos(a*12);
+      add(Math.cos(a)*r,-2.05,Math.sin(a)*r,'ribbon',.35+.55*(.5+.5*Math.sin(a*12)));
+    }
+    for(const sign of [-1,1]){
+      for(let i=0;i<700;i++){
+        const t=i/700*Math.PI*2;
+        const r=.38+.66*Math.cos(t);
+        const x=sign*r*.84,y=-2.05+.43*Math.sin(t),z=.50+.12*Math.cos(t);
+        add(x,y,z,'ribbon',.45+.45*Math.sin(t)**2);
+      }
+      for(let i=0;i<360;i++){
+        const t=i/359;
+        add(sign*(.12+t*.47),-2.14-t*.92,.63-.15*t,'ribbon',.3+.5*t);
+      }
+    }
+  }
+  function buildGarden(){
+    points.length=0;flowers.length=0;
+    makeWrap();
+    for(let i=0;i<26;i++){
+      const a=i/26*Math.PI*2+rand()*.16;
+      makeLeaf(Math.cos(a)*.35,-1.7,Math.sin(a)*.35,a,1.05+rand()*.5,.17+rand()*.08);
+    }
+    const lilyPositions=[
+      [-.68,1.38,.05],[-.20,1.88,.18],[.43,1.55,-.15],
+      [.94,1.22,.28],[-1.02,1.14,-.38],[.13,1.16,.85],
+      [-.52,1.03,-.82],[.68,1.04,-.78],[-.08,1.12,-.12]
+    ];
+    lilyPositions.forEach((p,i)=>makeLily(p[0],p[1],p[2],i===1?1.06:.86,i*1.7));
+    for(let i=0;i<12;i++){
+      const a=i/12*Math.PI*2+.18;
+      const r=.70+(i%3)*.28;
+      makeRose(Math.cos(a)*r,.84+(i%4)*.11,Math.sin(a)*r,.36+(i%3)*.025,i%5===0);
+    }
+  }
+  function sizeCanvas(){
+    dpr=Math.min(devicePixelRatio||1,1.5);w=innerWidth;h=innerHeight;
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  function project(p,angle,bloom,now){
+    let x=p.x,y=p.y,z=p.z;
+    if(p.owner>=0){
+      const flower=flowers[p.owner],open=Math.max(.08,Math.min(1,(bloom-.08)*1.25));
+      x=flower.x+(x-flower.x)*open;
+      z=flower.z+(z-flower.z)*open;
+      y=flower.y+(y-flower.y)*(.62+.38*open);
+    }
+    const c=Math.cos(angle),s=Math.sin(angle),xx=x*c-z*s,zz=x*s+z*c;
+    const cp=Math.cos(pitch),sp=Math.sin(pitch),yy=y*cp-zz*sp,depth=y*sp+zz*cp;
+    const camera=12.3/zoom,denom=Math.max(2.4,camera-depth);
+    const focal=Math.min(w*1.45,h*.96);
+    return {x:w*.5+xx*focal/denom,y:h*.51-yy*focal/denom,z:denom};
+  }
+  function render(now){
+    const dt=Math.min(.05,(now-last)/1000||0);last=now;
+    if(!paused)elapsed+=dt;
+    zoom+=(zoomTarget-zoom)*.12;
+    const seconds=elapsed,angle=yaw+seconds*.18;
+    const bloom=Math.max(0,Math.min(1,(seconds-1.6)/2.5));
+    const intro=Math.min(1,seconds/4);
+    ctx.fillStyle='#050609';ctx.fillRect(0,0,w,h);
+    const cols=Math.max(100,Math.min(240,Math.floor(w/6.3)));
+    const cellW=w/cols,cellH=cellW*1.76,rows=Math.ceil(h/cellH);
+    const depth=new Float32Array(cols*rows);depth.fill(Infinity);
+    const charsAt=new Array(cols*rows),colorAtCell=new Array(cols*rows);
+    const entrance=Math.max(.18,intro);
+    const visible=[];
+    for(const p of points){
+      const q=project(p,angle,bloom,seconds);
+      if(q.x<0||q.x>=w||q.y<0||q.y>=h)continue;
+      const ix=Math.floor(q.x/cellW),iy=Math.floor(q.y/cellH),cell=iy*cols+ix;
+      if(q.z>=depth[cell])continue;
+      depth[cell]=q.z;
+      const c=colorAt(p.material,p.tone);
+      const shimmer=1+.09*Math.sin(seconds*2.2+p.x*4+p.y*3);
+      const brightness=Math.max(.12,Math.min(1.48,(.64+(12.3-q.z)*.065)*shimmer));
+      const rgbColor=c.map(n=>Math.max(0,Math.min(255,Math.round(n*brightness))));
+      const lum=(rgbColor[0]*.30+rgbColor[1]*.59+rgbColor[2]*.11)/255;
+      charsAt[cell]=chars[Math.max(1,Math.min(chars.length-1,Math.floor(lum*(chars.length-1))))];
+      colorAtCell[cell]=rgbColor;
+      visible.push({cell,x:ix,y:iy,z:q.z,material:p.material,tone:p.tone});
+    }
+    // Keep the first seconds airy: the ASCII details gather into the bouquet.
+    for(const p of visible){
+      const age=Math.max(0,Math.min(1,intro*1.7-(p.y/rows)*.62));
+      if(age<=0)continue;
+      const cell=p.cell,ix=p.x,iy=p.y;
+      const col=colorAtCell[cell];if(!col)continue;
+      ctx.globalAlpha=.5+.5*age;
+      ctx.fillStyle=`rgb(${col[0]},${col[1]},${col[2]})`;
+      ctx.font=`${p.material==='center'?'bold ':''}${Math.max(6,Math.round(cellH*.82))}px monospace`;
+      ctx.textBaseline='middle';
+      ctx.fillText(charsAt[cell]||'.',ix*cellW,iy*cellH+cellH*.51);
+    }
+    ctx.globalAlpha=1;
+    // Drifting snow and a small, flapping morpho butterfly.
+    for(const flake of snow){
+      const x=(flake.x*w+Math.sin(seconds*.35+flake.phase)*24+w)%w;
+      const y=((flake.y*h+seconds*(12+flake.s*15))%(h+20))-10;
+      ctx.fillStyle=`rgba(190,220,255,${.16+flake.s*.17})`;
+      ctx.fillRect(x,y,flake.s,flake.s);
+    }
+    drawButterfly(seconds,angle);
+    const degrees=((angle*180/Math.PI)%360+360)%360;
+    document.querySelector('#rotation').textContent=`rotation ${degrees.toFixed(2).padStart(6,'0')}°`;
+    document.querySelector('#stats').textContent=`${seconds<4?'intro particles':'lilyumlar açıyor'} · bloom ${Math.round(bloom*100)}% · ${visible.length.toLocaleString('tr-TR')} karakter`;
+    requestAnimationFrame(render);
+  }
+  function drawButterfly(seconds,angle){
+    const phase=seconds*2*Math.PI/11;
+    const orbit=phase;
+    const world={x:2.1*Math.sin(orbit),y:1.9+.38*Math.sin(phase*2+.6),z:1.8*Math.cos(orbit)};
+    const q=project({x:world.x,y:world.y,z:world.z},angle,1,seconds);
+    if(q.x<0||q.x>w||q.y<0||q.y>h)return;
+    const flap=Math.sin(seconds*17)*.72;
+    const span=12*(w/700);
+    ctx.save();ctx.translate(q.x,q.y);ctx.rotate(-.25+Math.sin(seconds*1.7)*.15);
+    ctx.fillStyle='rgba(65,165,255,.92)';
+    ctx.beginPath();ctx.ellipse(-span*.48,0,span*.52,Math.max(1,Math.abs(flap)*span*.47),-.4,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse(span*.48,0,span*.52,Math.max(1,Math.abs(flap)*span*.47),.4,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#d9f4ff';ctx.fillRect(-1,-span*.42,2,span*.84);
+    ctx.restore();
+  }
+  canvas.addEventListener('wheel',e=>{e.preventDefault();zoomTarget=Math.max(.65,Math.min(2.4,zoomTarget*Math.exp(-e.deltaY*.001)))},{passive:false});
+  canvas.addEventListener('pointerdown',e=>{
+    canvas.setPointerCapture(e.pointerId);
+    if(e.pointerType==='touch'){
+      drag=null;
+      canvas._touches??=new Map();canvas._touches.set(e.pointerId,[e.clientX,e.clientY]);
+      if(canvas._touches.size===2){const [a,b]=[...canvas._touches.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);canvas._pinchZoom=zoomTarget}
+    }else drag={x:e.clientX,y:e.clientY};
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch'&&canvas._touches?.has(e.pointerId)){
+      canvas._touches.set(e.pointerId,[e.clientX,e.clientY]);
+      if(canvas._touches.size===2&&pinch){const [a,b]=[...canvas._touches.values()],dist=Math.hypot(a[0]-b[0],a[1]-b[1]);zoomTarget=Math.max(.65,Math.min(2.4,canvas._pinchZoom*dist/pinch))}
+      return;
+    }
+    if(!drag)return;
+    yaw+=(e.clientX-drag.x)*.008;
+    pitch=Math.max(-.55,Math.min(.65,pitch+(e.clientY-drag.y)*.005));
+    drag={x:e.clientX,y:e.clientY};
+  });
+  const endPointer=e=>{if(canvas._touches){canvas._touches.delete(e.pointerId);if(canvas._touches.size<2)pinch=null}drag=null};
+  canvas.addEventListener('pointerup',endPointer);canvas.addEventListener('pointercancel',endPointer);
+  document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();paused=!paused}else if(e.key.toLowerCase()==='r'){elapsed=0;paused=false}});
+  addEventListener('resize',sizeCanvas);
+  buildGarden();sizeCanvas();requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

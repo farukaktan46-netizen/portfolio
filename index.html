@@ -27,6 +27,7 @@
 <a href="#" data-project="1">Tülay'a Mektup<span>02</span></a>
 <a href="#" data-project="2">Aşk Kalbi<span>03</span></a>
 <a href="#" data-project="3">Kar Küresi<span>04</span></a>
+<a href="bouquet.html" data-project="4">ASCII Bahçesi<span>05</span></a>
 </nav>
 <template id="page-0"><!DOCTYPE html>
 <html lang="tr">
@@ -1293,7 +1294,10 @@ cO.addEventListener('pointerup',finishPointer);cO.addEventListener('pointercance
   const menu = document.getElementById('project-menu');
   const toggle = document.getElementById('menu-toggle');
   const links = [...menu.querySelectorAll('[data-project]')];
-  const pages = links.map((_, i) => document.getElementById(`page-${i}`).innerHTML);
+  const pages = links.map((link, i) => {
+    const template = document.getElementById(`page-${i}`);
+    return template ? template.innerHTML : link.getAttribute('href');
+  });
   let current = 0;
   const setMenu = open => {
     menu.classList.toggle('open', open);
@@ -1302,7 +1306,13 @@ cO.addEventListener('pointerup',finishPointer);cO.addEventListener('pointercance
   };
   const showProject = index => {
     current = (index + pages.length) % pages.length;
-    frame.srcdoc = pages[current];
+    if (pages[current].startsWith('<!doctype') || pages[current].startsWith('<!DOCTYPE')) {
+      frame.removeAttribute('src');
+      frame.srcdoc = pages[current];
+    } else {
+      frame.removeAttribute('srcdoc');
+      frame.src = pages[current];
+    }
     links.forEach((link, i) => i === current ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'));
     setMenu(false);
   };
